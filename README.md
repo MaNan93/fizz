@@ -27,7 +27,7 @@ Or from source:
 
 ```bash
 cd fizz
-pip install -e .
+uv sync --locked
 ```
 
 ## Usage
@@ -35,21 +35,17 @@ pip install -e .
 ### Launch GUI
 
 ```bash
-fizz
+uv run fizz
 ```
 
 Show launch instructions without opening a window:
 
 ```bash
-uv run --python 3.12 --with-editable . fizz --help
+uv run fizz --help
 ```
 
-The existing development environment can also launch it directly:
-
-```powershell
-cd D:\Users\man\Desktop\code\fizz
-.\.venv\Scripts\python.exe -m fizz.frontend.qt.main
-```
+Run these commands from the repository root. `.python-version` selects
+Python 3.12 and uv installs PyQt5 automatically from the locked dependencies.
 
 The five workflows are available in the sidebar. Forms scroll at smaller window
 sizes; output panels can be resized by dragging their separator. Window size,
@@ -103,8 +99,8 @@ compatibility imports for workers now implemented in `services/tasks.py`.
 Run the regression suite and capture sample screens from the `fizz` directory:
 
 ```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-.\.venv\Scripts\python.exe scripts/capture_ui.py --output ui-screenshots
+uv run python -m unittest discover -s tests -v
+uv run python scripts/capture_ui.py --output ui-screenshots
 ```
 
 Tests and captures use temporary configuration and sample files. VCS,

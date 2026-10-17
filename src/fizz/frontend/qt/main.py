@@ -19,8 +19,8 @@ def main(argv=None):
         allow_abbrev=False,
         epilog=(
             'Run from the fizz repository (Python 3.12 or newer):\n'
-            '  uv run --python 3.12 --with-editable . fizz\n'
-            '  uv run --python 3.12 --with-editable . fizz --help\n'
+            '  uv run fizz\n'
+            '  uv run fizz --help\n'
             'The application opens a Qt window. External tools are needed only '
             'for their corresponding workflows.'
         ),
@@ -33,7 +33,7 @@ def main(argv=None):
     except ImportError:
         sys.exit(
             "fizz needs PyQt5. Install it with:\n"
-            '    pip install "fizz[qt]"\n'
+            '    pip install fizz\n'
             "(or, offline, transfer the PyQt5/PyQt5-sip wheels to this machine and pip install those)."
         )
 
