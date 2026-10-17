@@ -38,6 +38,12 @@ pip install -e .
 fizz
 ```
 
+Show launch instructions without opening a window:
+
+```bash
+uv run --python 3.12 --with-editable . fizz --help
+```
+
 The existing development environment can also launch it directly:
 
 ```powershell

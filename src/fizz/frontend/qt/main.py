@@ -6,29 +6,46 @@ RLskit / post-sim toolkit.
 Run: fizz
 """
 
+import argparse
 import sys
-
-try:
-    from PyQt5 import QtCore, QtGui, QtWidgets
-except ImportError:
-    sys.exit(
-        "fizz needs PyQt5. Install it with:\n"
-        '    pip install "fizz[qt]"\n'
-        "(or, offline, transfer the PyQt5/PyQt5-sip wheels to this machine and pip install those)."
-    )
-
-from fizz.frontend.qt.main_window import MainWindow
-from fizz.frontend.qt.styles import APP_QSS
-from fizz.frontend.qt.styles.tokens import FONT_SIZE_BODY
-from fizz.frontend.qt.widgets.common import load_lucide_icon
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    parser = argparse.ArgumentParser(
+        prog='fizz',
+        description='Qt desktop tools for SV merging, obfuscation, VCS Protect, RLskit and post-sim analysis.',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        allow_abbrev=False,
+        epilog=(
+            'Run from the fizz repository (Python 3.12 or newer):\n'
+            '  uv run --python 3.12 --with-editable . fizz\n'
+            '  uv run --python 3.12 --with-editable . fizz --help\n'
+            'The application opens a Qt window. External tools are needed only '
+            'for their corresponding workflows.'
+        ),
+    )
+    # Keep Qt-specific arguments intact; help exits before importing Qt.
+    parser.parse_known_args(argv)
+
+    try:
+        from PyQt5 import QtCore, QtGui, QtWidgets
+    except ImportError:
+        sys.exit(
+            "fizz needs PyQt5. Install it with:\n"
+            '    pip install "fizz[qt]"\n'
+            "(or, offline, transfer the PyQt5/PyQt5-sip wheels to this machine and pip install those)."
+        )
+
+    from fizz.frontend.qt.main_window import MainWindow
+    from fizz.frontend.qt.styles import APP_QSS
+    from fizz.frontend.qt.styles.tokens import FONT_SIZE_BODY
+    from fizz.frontend.qt.widgets.common import load_lucide_icon
+
     if hasattr(QtCore.Qt, "AA_EnableHighDpiScaling"):
         QtWidgets.QApplication.setAttribute(QtCore.Qt.AA_EnableHighDpiScaling, True)
     if hasattr(QtCore.Qt, "AA_UseHighDpiPixmaps"):
         QtWidgets.QApplication.setAttribute(QtCore.Qt.AA_UseHighDpiPixmaps, True)
-    argv = sys.argv[1:] if argv is None else list(argv)
     app = QtWidgets.QApplication([sys.argv[0], *argv])
     app.setApplicationName("fizz")
     # See plm.frontend.qt.main for why Fusion + an explicit font are set
