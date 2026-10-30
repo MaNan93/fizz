@@ -3,7 +3,7 @@
 from PyQt5 import QtCore, QtWidgets
 
 from fizz.frontend.qt.styles.tokens import PRIMARY
-from fizz.frontend.qt.widgets.common import icon_button, load_lucide_icon
+from fizz.frontend.qt.widgets.common import load_lucide_icon
 
 
 class WindowTitleBar(QtWidgets.QFrame):
@@ -24,8 +24,6 @@ class WindowTitleBar(QtWidgets.QFrame):
         brand.setObjectName("WindowBrandName")
         brand.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents)
         row.addWidget(brand)
-        self.collapse_btn = icon_button("panel-left", "收起侧栏")
-        row.addWidget(self.collapse_btn)
         row.addStretch(1)
         self.minimize_btn = self._control(
             "minus", "最小化", "minimize", window.showMinimized
@@ -47,12 +45,6 @@ class WindowTitleBar(QtWidgets.QFrame):
         widget.setAccessibleName(tooltip)
         widget.clicked.connect(callback)
         return widget
-
-    def sidebar_changed(self, collapsed):
-        self.collapse_btn.setIcon(
-            load_lucide_icon("panel-right" if collapsed else "panel-left")
-        )
-        self.collapse_btn.setToolTip("展开侧栏" if collapsed else "收起侧栏")
 
     def toggle_maximized(self):
         self.window.showNormal() if self.window.isMaximized() else self.window.showMaximized()

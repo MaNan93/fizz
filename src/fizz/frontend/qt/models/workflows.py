@@ -20,15 +20,21 @@ WORKFLOWS = (
     ),
     Workflow(
         "vcs",
-        "VCS Protect",
+        "文件加密",
         "file-braces-corner",
         "使用 VCS 密钥和保护选项加密源文件。",
     ),
     Workflow(
-        "obf", "Obfuscator", "git-compare", "管理白名单和映射文件，生成混淆后的源代码。"
+        "obf",
+        "文件加扰",
+        "git-compare",
+        "管理白名单和映射文件，生成混淆加扰后的源代码。",
     ),
     Workflow(
-        "rlskit", "RLskit", "archive", "打包发布目录、编辑 Release Note，并上传到 FTP。"
+        "rlskit",
+        "快捷交付",
+        "archive",
+        "打包发布目录、编辑 Release Note，并上传到 FTP。",
     ),
     Workflow(
         "postsim",

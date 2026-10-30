@@ -6,6 +6,7 @@ from fizz.frontend.qt.controllers.app_controller import AppController
 from fizz.frontend.qt.models.workflows import WORKFLOWS
 from fizz.frontend.qt.services.settings import SettingsService
 from fizz.frontend.qt.styles import APP_QSS
+from fizz.frontend.qt.styles.tokens import NAV_EXPANDED_WIDTH
 from fizz.frontend.qt.views.merge_page import MergePage
 from fizz.frontend.qt.views.nav_panel import NavPanel
 from fizz.frontend.qt.views.obfuscator_page import ObfuscatorPage
@@ -37,15 +38,21 @@ class MainWindow(QtWidgets.QMainWindow):
         root.setSpacing(0)
         self.title_bar = WindowTitleBar(self)
         root.addWidget(self.title_bar)
-        body = QtWidgets.QHBoxLayout()
-        body.setContentsMargins(0, 0, 0, 0)
-        body.setSpacing(0)
+
+        # Horizontal splitter between nav rail and workspace
+        self.body_splitter = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
+        self.body_splitter.setObjectName("BodySplitter")
+        self.body_splitter.setChildrenCollapsible(False)
         self.nav_panel = NavPanel()
-        body.addWidget(self.nav_panel)
         self.view_stack = QtWidgets.QStackedWidget()
         self.view_stack.setObjectName("ViewStack")
-        body.addWidget(self.view_stack, 1)
-        root.addLayout(body, 1)
+        self.body_splitter.addWidget(self.nav_panel)
+        self.body_splitter.addWidget(self.view_stack)
+        self.body_splitter.setStretchFactor(0, 0)
+        self.body_splitter.setStretchFactor(1, 1)
+        self.body_splitter.setSizes([NAV_EXPANDED_WIDTH, 1280 - NAV_EXPANDED_WIDTH])
+        root.addWidget(self.body_splitter, 1)
+
         self.setCentralWidget(central)
         self.pages = {}
         page_types = (MergePage, VcsPage, ObfuscatorPage, RLskitPage, PostsimPage)
@@ -60,8 +67,6 @@ class MainWindow(QtWidgets.QMainWindow):
             self.controller._open_preferences_dialog
         )
         self.nav_panel.docsRequested.connect(self.controller._show_about)
-        self.nav_panel.collapsedChanged.connect(self.title_bar.sidebar_changed)
-        self.title_bar.collapse_btn.clicked.connect(self.nav_panel.toggle_collapse)
         self._install_shortcuts()
         self.statusBar().setSizeGripEnabled(False)
         self.statusBar().showMessage("就绪")

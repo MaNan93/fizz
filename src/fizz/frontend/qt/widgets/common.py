@@ -38,7 +38,7 @@ def button(text, callback, icon=None, primary=False):
 
 def icon_button(icon, tooltip, callback=None):
     widget = QtWidgets.QToolButton()
-    widget.setFixedSize(32, 32)
+    widget.setFixedSize(CONTROL_HEIGHT, CONTROL_HEIGHT)
     widget.setIcon(load_lucide_icon(icon))
     widget.setIconSize(QtCore.QSize(ICON_SIZE, ICON_SIZE))
     widget.setToolTip(tooltip)
@@ -64,16 +64,23 @@ class Section(QtWidgets.QFrame):
         self.setObjectName("Section")
         self.body = QtWidgets.QVBoxLayout(self)
         self.body.setContentsMargins(16, 12, 16, 12)
-        self.body.setSpacing(10)
-        label = QtWidgets.QLabel(title)
-        label.setObjectName("SectionTitle")
-        self.body.addWidget(label)
+        self.body.setSpacing(8)
+        if title:
+            label = QtWidgets.QLabel(title)
+            label.setObjectName("SectionTitle")
+            self.body.addWidget(label)
 
-    def field(self, label, widget, *actions):
+    def field(self, label, widget, *actions, label_width=64):
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(8)
-        if label:
+        if label is not None:
             title = QtWidgets.QLabel(label)
+            title.setObjectName("FieldLabel")
+            if label_width and label:
+                title.setFixedWidth(label_width)
+                title.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+            elif label_width and not label:
+                title.setFixedWidth(label_width)
             title.setBuddy(widget)
             row.addWidget(title)
         row.addWidget(widget, 1)

@@ -1,4 +1,4 @@
-"""PLM-style animated navigation rail and footer actions."""
+"""Animated, resizable navigation rail and footer actions."""
 
 from PyQt5 import QtCore, QtWidgets
 
@@ -24,14 +24,13 @@ class NavPanel(QtWidgets.QFrame):
         super().__init__(parent)
         self.setObjectName("NavPanel")
         self.is_collapsed = False
+        self._updating_labels = False
         self.setFixedWidth(NAV_EXPANDED_WIDTH)
+
         self.root = QtWidgets.QVBoxLayout(self)
-        self.root.setContentsMargins(12, 16, 12, 12)
+        self.root.setContentsMargins(10, 14, 10, 12)
         self.root.setSpacing(4)
-        self.section_title = QtWidgets.QLabel("工具")
-        self.section_title.setObjectName("SectionTitle")
-        self.root.addWidget(self.section_title)
-        self.root.addSpacing(8)
+
         self.buttons = {}
         self.group = QtWidgets.QButtonGroup(self)
         self.group.setExclusive(True)
@@ -44,6 +43,7 @@ class NavPanel(QtWidgets.QFrame):
             self.group.addButton(widget)
             self.buttons[workflow.key] = widget
             self.root.addWidget(widget)
+
         self.root.addStretch(1)
         self.settings_btn = self._button("设置", "settings")
         self.docs_btn = self._button("使用说明", "file-text")
@@ -54,6 +54,7 @@ class NavPanel(QtWidgets.QFrame):
         self.version_label = QtWidgets.QLabel(f"fizz {__version__}")
         self.version_label.setObjectName("VersionLabel")
         self.root.addWidget(self.version_label)
+
         self.animation = QtCore.QVariantAnimation(self)
         self.animation.setDuration(PANEL_ANIMATION_DURATION)
         self.animation.setEasingCurve(QtCore.QEasingCurve.OutCubic)
@@ -85,28 +86,49 @@ class NavPanel(QtWidgets.QFrame):
         self.is_collapsed = bool(collapsed)
         if collapsed:
             self._show_labels(False)
-        width = NAV_COLLAPSED_WIDTH if collapsed else NAV_EXPANDED_WIDTH
+        target_width = NAV_COLLAPSED_WIDTH if collapsed else NAV_EXPANDED_WIDTH
         if animate:
             self.animation.setStartValue(self.width())
-            self.animation.setEndValue(width)
+            self.animation.setEndValue(target_width)
             self.animation.start()
         else:
-            self.setFixedWidth(width)
+            self.setFixedWidth(target_width)
             self._finish_animation()
 
     def _finish_animation(self):
         self._show_labels(not self.is_collapsed)
+        if not self.is_collapsed:
+            # Unlock fixed width so user can drag the splitter freely
+            self.setMinimumWidth(NAV_COLLAPSED_WIDTH)
+            self.setMaximumWidth(400)
+        else:
+            self.setFixedWidth(NAV_COLLAPSED_WIDTH)
         self.collapsedChanged.emit(self.is_collapsed)
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._updating_labels:
+            return
+        w = self.width()
+        if self.animation.state() != QtCore.QAbstractAnimation.Running:
+            should_collapse = w <= 100
+            if should_collapse != self.is_collapsed:
+                self._updating_labels = True
+                try:
+                    self.is_collapsed = should_collapse
+                    self._show_labels(not should_collapse)
+                    self.collapsedChanged.emit(self.is_collapsed)
+                finally:
+                    self._updating_labels = False
+
     def _show_labels(self, visible):
-        self.section_title.setVisible(visible)
         self.version_label.setVisible(visible)
         for widget in [*self.buttons.values(), self.settings_btn, self.docs_btn]:
             widget.setText(widget.property("label") if visible else "")
             widget.setObjectName("NavButton" if visible else "NavIconBtn")
             widget.style().unpolish(widget)
             widget.style().polish(widget)
-        self.root.setContentsMargins(12 if visible else 8, 16, 12 if visible else 8, 12)
+        self.root.setContentsMargins(10 if visible else 8, 14, 10 if visible else 8, 12)
 
     def select_workflow(self, key):
         self.buttons[key].setChecked(True)

@@ -12,7 +12,7 @@ required-markers = [
 
 [[package]]
 name = "fizz"
-version = "0.3.1"
+version = "0.0.1"
 source = { editable = "." }
 dependencies = [
     { name = "pyqt5" },

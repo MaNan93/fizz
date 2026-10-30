@@ -20,7 +20,7 @@ from fizz.frontend.qt.widgets.postsim_dialog import TimingViolationDialog
 from fizz.frontend.qt.widgets.preferences_dialog import PreferencesDialog
 from fizz.frontend.qt.widgets.whitelist_dialog import WhitelistDialog
 
-ABOUT_TEXT = "fizz 工具功能说明\n\n1. 合并\n- 从 generalMessage.txt 提取 included/source file 并按顺序合并\n- 支持过滤目录/文件、注释 include、可选 strip-comments、protect 插桩\n\n2. VCS Protect\n- 调用 vcs -ipprotect 对源文件做加密保护\n\n3. Obfuscator\n- 调用 verible-verilog-obfuscate 做混淆\n- 支持 load_map/save_map\n\n4. RLskit\n- 目录复制、打包 tar.gz、计算 cksum、可选 FTP 上传\n- 支持 FTP 目录浏览与 Release Note 编辑\n\n5. 后仿分析\n- 递归搜索日志文件，提取 Timing violation 并支持 waive"
+ABOUT_TEXT = "fizz 工具功能说明\n\n1. 合并\n- 从 generalMessage.txt 提取 included/source file 并按顺序合并\n- 支持过滤目录/文件、注释 include、可选 strip-comments、protect 插桩\n\n2. 文件加密\n- 调用 vcs -ipprotect 对源文件做加密保护\n\n3. 文件加扰\n- 调用 verible-verilog-obfuscate 做混淆加扰\n- 支持 load_map/save_map\n\n4. 快捷交付\n- 目录复制、打包 tar.gz、计算 cksum、可选 FTP 上传\n- 支持 FTP 目录浏览与 Release Note 编辑\n\n5. 后仿分析\n- 递归搜索日志文件，提取 Timing violation 并支持 waive"
 
 
 class AppController(QtCore.QObject):

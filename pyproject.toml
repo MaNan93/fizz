@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fizz"
-version = "0.3.1"
+version = "0.0.1"
 description = "SV file merger with VCS Protect, Obfuscator and RLskit support"
 readme = "README.md"
 requires-python = ">=3.12"
