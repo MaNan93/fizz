@@ -12,6 +12,8 @@ import sys
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
+    from fizz import __version__
+
     parser = argparse.ArgumentParser(
         prog='fizz',
         description='Qt desktop tools for SV merging, obfuscation, VCS Protect, RLskit and post-sim analysis.',
@@ -21,11 +23,18 @@ def main(argv=None):
             'Run from the fizz repository (Python 3.12 or newer):\n'
             '  uv run fizz\n'
             '  uv run fizz --help\n'
+            '  uv run fizz --version\n'
             'The application opens a Qt window. External tools are needed only '
             'for their corresponding workflows.'
         ),
     )
-    # Keep Qt-specific arguments intact; help exits before importing Qt.
+    parser.add_argument(
+        "-v",
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
+    )
+    # Keep Qt-specific arguments intact; help and version exit before importing Qt.
     parser.parse_known_args(argv)
 
     try:
