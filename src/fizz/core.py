@@ -1,15 +1,14 @@
-"""fizz core -- non-UI logic for parsing, merging, protecting, obfuscating
-and packaging SV sources, plus post-sim log analysis.
+"""fizz core -- non-UI logic for VCS protecting, RLskit packaging/FTP delivery,
+and post-sim log analysis.
 
 Kept free of any GUI toolkit import so it can be driven by the Qt frontend,
-a future CLI, or tests alike. Long-running pieces (obfuscate/vcs/rlskit) take
+a future CLI, or tests alike. Long-running pieces (vcs/rlskit) take
 an `on_line(text)` callback instead of writing to a widget directly -- the
 caller decides whether that callback marshals back to a UI thread.
 """
 
 import configparser
 import datetime
-import fnmatch
 import ftplib
 import glob
 import hashlib
@@ -17,17 +16,12 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from urllib.parse import unquote, urlparse
 
-DEFAULT_OBF_TOOL = "verible-verilog-obfuscate"
 DEFAULT_VCS_OPTIONS = "-ipopt=partialprotect -ipopt=overwrite"
 DEFAULT_FTP_URL = "ftp://share.srv/"
-DEFAULT_TOP_FILE = "pcie_ctrl_wrapper.sv"
 DEFAULT_VERSION = "V1P0"
-# One whitelist shared by every project/source file -- alongside ~/.fizz.ini
-# itself, not per-project -- so tokens like a standard clock/reset name only
-# need to be listed once, ever.
-DEFAULT_WHITELIST_FILE = os.path.join(os.path.expanduser("~"), ".fizz_whitelist.map")
 
 
 # ---------------------------------------------------------------------------
@@ -48,12 +42,8 @@ class FizzConfig:
     def create_default(self):
         cfg = configparser.ConfigParser()
         cfg["Preference"] = {
-            "exclude_dirs": "",
-            "exclude_files": "",
             "vcs_key_file": "",
             "vcs_options": DEFAULT_VCS_OPTIONS,
-            "obfuscator_path": DEFAULT_OBF_TOOL,
-            "whitelist_file": DEFAULT_WHITELIST_FILE,
         }
         cfg["RLskitDefault"] = {
             "ftp_url": DEFAULT_FTP_URL,
@@ -73,12 +63,8 @@ class FizzConfig:
         cfg = configparser.ConfigParser()
         cfg.read(self.path, encoding="utf-8")
         data = {
-            "exclude_dirs": "",
-            "exclude_files": "",
             "vcs_key_file": "",
             "vcs_options": DEFAULT_VCS_OPTIONS,
-            "obfuscator_path": DEFAULT_OBF_TOOL,
-            "whitelist_file": DEFAULT_WHITELIST_FILE,
             "ftp_url": "",
             "ftp_username": "",
             "ftp_password": "",
@@ -86,12 +72,8 @@ class FizzConfig:
         }
         if cfg.has_section("Preference"):
             sec = cfg["Preference"]
-            data["exclude_dirs"] = sec.get("exclude_dirs", "")
-            data["exclude_files"] = sec.get("exclude_files", "")
             data["vcs_key_file"] = sec.get("vcs_key_file", "")
             data["vcs_options"] = sec.get("vcs_options", DEFAULT_VCS_OPTIONS)
-            data["obfuscator_path"] = sec.get("obfuscator_path", DEFAULT_OBF_TOOL)
-            data["whitelist_file"] = sec.get("whitelist_file", "").strip() or DEFAULT_WHITELIST_FILE
         if cfg.has_section("RLskitDefault"):
             sec = cfg["RLskitDefault"]
             data["ftp_url"] = sec.get("ftp_url", "")
@@ -102,21 +84,16 @@ class FizzConfig:
         return data
 
     def save(self, values):
-        """values must provide: exclude_dirs, exclude_files, vcs_key_file,
-        vcs_options, obfuscator_path, whitelist_file, ftp_url, ftp_username,
-        ftp_password, last_version."""
+        """values must provide: vcs_key_file, vcs_options, ftp_url,
+        ftp_username, ftp_password, last_version."""
         cfg = configparser.ConfigParser()
         if os.path.isfile(self.path):
             cfg.read(self.path, encoding="utf-8")
 
         if not cfg.has_section("Preference"):
             cfg.add_section("Preference")
-        cfg.set("Preference", "exclude_dirs", values.get("exclude_dirs", "").strip())
-        cfg.set("Preference", "exclude_files", values.get("exclude_files", "").strip())
         cfg.set("Preference", "vcs_key_file", values.get("vcs_key_file", "").strip())
         cfg.set("Preference", "vcs_options", values.get("vcs_options", "").strip())
-        cfg.set("Preference", "obfuscator_path", values.get("obfuscator_path", "").strip() or DEFAULT_OBF_TOOL)
-        cfg.set("Preference", "whitelist_file", values.get("whitelist_file", "").strip())
 
         if not cfg.has_section("RLskitDefault"):
             cfg.add_section("RLskitDefault")
@@ -240,291 +217,8 @@ class FizzConfig:
 
 
 # ---------------------------------------------------------------------------
-# generalMessage.txt parsing + filtering
+# VCS Protect (streamed subprocess helper)
 # ---------------------------------------------------------------------------
-
-def read_text_with_fallback(path, encodings=("utf-8", "gbk")):
-    last_err = None
-    for enc in encodings:
-        try:
-            with open(path, "r", encoding=enc) as f:
-                return f.read()
-        except (UnicodeDecodeError, UnicodeError) as e:
-            last_err = e
-            continue
-    raise last_err
-
-
-def parse_general_message(msg_path):
-    """Return (included_files, source_files), each de-duplicated in order."""
-    content = read_text_with_fallback(msg_path)
-
-    inc, src = [], []
-    for line in content.splitlines():
-        lower = line.lower()
-        if "included file" in lower:
-            m = re.search(r'"([^"]*)"', line)
-            if m:
-                inc.append(m.group(1))
-        elif "source file" in lower:
-            m = re.search(r'"([^"]*)"', line)
-            if m:
-                src.append(m.group(1))
-
-    return list(dict.fromkeys(inc)), list(dict.fromkeys(src))
-
-
-def split_patterns(text):
-    return [p.strip() for p in re.split(r'[,;，；]+', text) if p.strip()]
-
-
-def match_filter(path, dir_patterns, file_patterns):
-    """True = keep, False = excluded by a dir/file pattern."""
-    basename = os.path.basename(path)
-    dirname = os.path.dirname(path)
-
-    for pat in file_patterns:
-        if fnmatch.fnmatch(basename, pat):
-            return False
-
-    for pat in dir_patterns:
-        if fnmatch.fnmatch(dirname, pat) or fnmatch.fnmatch(dirname, f"*{os.sep}{pat}*"):
-            return False
-        parts = dirname.replace("\\", "/").split("/")
-        if any(fnmatch.fnmatch(p, pat) for p in parts if p):
-            return False
-
-    return True
-
-
-def filter_files(paths, dir_filter_text, file_filter_text):
-    dir_patterns = split_patterns(dir_filter_text)
-    file_patterns = split_patterns(file_filter_text)
-    if not dir_patterns and not file_patterns:
-        return list(paths)
-    return [p for p in paths if match_filter(p, dir_patterns, file_patterns)]
-
-
-def resolve_path(rel_path, base_dir, script_dir):
-    """Resolve an absolute/relative/bare-filename path against base_dir,
-    then script_dir, then a shallow (depth<=3) walk under base_dir."""
-    rel_path = os.path.expanduser(rel_path)
-    if os.path.isabs(rel_path):
-        return rel_path if os.path.isfile(rel_path) else None
-
-    cand = os.path.normpath(os.path.join(base_dir, rel_path))
-    if os.path.isfile(cand):
-        return cand
-
-    cand = os.path.normpath(os.path.join(script_dir, rel_path))
-    if os.path.isfile(cand):
-        return cand
-
-    fname = os.path.basename(rel_path)
-    for root, dirs, files in os.walk(base_dir):
-        if fname in files:
-            return os.path.join(root, fname)
-        if root.count(os.sep) - base_dir.count(os.sep) > 3:
-            dirs.clear()
-
-    return None
-
-
-def insert_protect_pragmas(data):
-    """Insert `pragma protect end before the module line and `pragma protect
-    begin after the first ); that follows it."""
-    lines = data.splitlines(keepends=True)
-
-    module_idx = None
-    for i, line in enumerate(lines):
-        if re.search(r'\bmodule\b', line):
-            module_idx = i
-            break
-
-    paren_idx = None
-    if module_idx is not None:
-        for i in range(module_idx, len(lines)):
-            if ');' in lines[i]:
-                paren_idx = i
-                break
-
-    result = []
-    for i, line in enumerate(lines):
-        if i == module_idx:
-            result.append("`pragma protect end\n")
-        result.append(line)
-        if i == paren_idx:
-            result.append("`pragma protect begin\n")
-
-    return "".join(result)
-
-
-class MergeResult:
-    def __init__(self):
-        self.missing = []
-        self.merged_lines = 0
-        self.written_count = 0
-
-
-def merge_files(all_files, out_path, msg_dir, script_dir, protect, top_name,
-                 strip_comments, on_progress=None):
-    """Merge `all_files` (paths as they appeared in generalMessage.txt) into
-    out_path. on_progress(index, total) is called after each file, whether
-    or not it was found. Returns a MergeResult."""
-    result = MergeResult()
-    total = len(all_files)
-
-    os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
-    with open(out_path, "w", encoding="utf-8") as out:
-        if protect:
-            out.write("`pragma protect begin\n\n")
-
-        for idx, rel_path in enumerate(all_files):
-            abs_path = resolve_path(rel_path, msg_dir, script_dir)
-            if not abs_path or not os.path.isfile(abs_path):
-                result.missing.append(rel_path)
-                if on_progress:
-                    on_progress(idx + 1, total)
-                continue
-
-            try:
-                data = read_text_with_fallback(abs_path)
-            except Exception as e:
-                result.missing.append(f"{rel_path} (编码错误: {e})")
-                if on_progress:
-                    on_progress(idx + 1, total)
-                continue
-
-            lines = data.splitlines(keepends=True)
-            filtered = []
-            for line in lines:
-                if line.lstrip().startswith("`include"):
-                    filtered.append("// " + line)
-                else:
-                    filtered.append(line)
-            data = "".join(filtered)
-
-            if strip_comments:
-                proc = subprocess.run(
-                    ["verible-verilog-preprocessor", "strip-comments", "-"],
-                    input=data, capture_output=True, text=True,
-                )
-                if proc.returncode != 0:
-                    result.missing.append(f"{rel_path} (verible错误: {proc.stderr.strip()})")
-                    if on_progress:
-                        on_progress(idx + 1, total)
-                    continue
-                data = proc.stdout
-
-            is_top = protect and top_name and os.path.basename(rel_path) == top_name
-            if is_top:
-                data = insert_protect_pragmas(data)
-
-            if result.written_count > 0:
-                out.write("\n// ==============================================\n\n")
-            out.write(data)
-            if data and not data.endswith("\n"):
-                out.write("\n")
-            result.merged_lines += data.count("\n") + (0 if data.endswith("\n") else 1)
-            result.written_count += 1
-
-            if on_progress:
-                on_progress(idx + 1, total)
-
-        if protect:
-            out.write("\n`pragma protect end\n")
-
-    # Strip lines that are only leading whitespace + a trailing backslash.
-    try:
-        with open(out_path, "r", encoding="utf-8") as f:
-            pp_lines = f.readlines()
-        pp_lines = [re.sub(r'^\s+\\', '', line) for line in pp_lines]
-        with open(out_path, "w", encoding="utf-8") as f:
-            f.writelines(pp_lines)
-    except OSError:
-        pass
-
-    return result
-
-
-# ---------------------------------------------------------------------------
-# Obfuscator: token whitelist
-#
-# verible-verilog-obfuscate's own --load_map/--save_map file is a plain
-# translation map: one entry per line, each line a space-separated
-# "<original> <obfuscated>" pair (verible/common/strings/obfuscator.h). An
-# explicit map entry wins over --preserve_* options, and a *identity* entry
-# (original == obfuscated) is exactly how --preserve_interface/
-# --preserve_builtin_functions protect a name internally -- so a whitelist
-# of arbitrary tokens is just an identity-mapped file in that same format,
-# handed to the first obfuscation run as --load_map. Because --save_map
-# writes out every entry it loaded plus every new one it generated, the
-# whitelist's identity entries flow forward automatically once that run's
-# --save_map output becomes the --load_map for the next run -- no need to
-# re-load the original whitelist file after the first run.
-# ---------------------------------------------------------------------------
-
-def read_whitelist_tokens(path):
-    """Read a whitelist file (verible map format) and return its preserved
-    identifiers -- the first column of each line, de-duplicated in order.
-    Missing file -> []. Blank lines and '#' comments are tolerated on read
-    (write_whitelist_tokens never emits them, but a hand-edited file may)."""
-    if not path or not os.path.isfile(path):
-        return []
-    tokens = []
-    with open(path, "r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            parts = line.split()
-            if parts:
-                tokens.append(parts[0])
-    return list(dict.fromkeys(tokens))
-
-
-def write_whitelist_tokens(path, tokens):
-    """Write `tokens` as a verible obfuscator map file with an identity
-    mapping (original == obfuscated) for each one, so the file can be
-    passed directly as --load_map to seed those tokens as untouched."""
-    os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
-    seen = dict.fromkeys(t.strip() for t in tokens if t.strip())
-    with open(path, "w", encoding="utf-8") as f:
-        for token in seen:
-            f.write(f"{token} {token}\n")
-
-
-# ---------------------------------------------------------------------------
-# Obfuscator / VCS Protect (streamed subprocess helpers)
-# ---------------------------------------------------------------------------
-
-def run_obfuscate(src_path, out_path, save_map, load_map, tool_bin, on_line):
-    """Pipe src_path through `tool_bin` into out_path, streaming stderr lines
-    to on_line(text). Returns the process return code, or raises
-    FileNotFoundError if tool_bin cannot be run.
-
-    Runs with the tool's own defaults for --preserve_interface (false) and
-    --preserve_builtin_functions (true) -- fizz doesn't override either;
-    protecting specific tokens is the token whitelist's job (see
-    docs/obfuscate_workflow.md)."""
-    cmd_args = [tool_bin]
-    if save_map:
-        cmd_args += ["--save_map", save_map]
-    if load_map:
-        cmd_args += ["--load_map", load_map]
-
-    os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
-    with open(src_path, "rb") as fin, open(out_path, "wb") as fout:
-        proc = subprocess.Popen(
-            cmd_args, stdin=fin, stdout=fout, stderr=subprocess.PIPE,
-            cwd=os.path.dirname(src_path) or ".",
-        )
-        if proc.stderr is not None:
-            for line in proc.stderr:
-                on_line(line.decode(errors="replace"))
-        proc.wait()
-    return proc.returncode
-
 
 def run_vcs_protect(src_path, key_path, opts, on_line):
     """Run `vcs -ipprotect key_path <opts> src_path`, streaming combined
@@ -559,14 +253,30 @@ class RLskitResult:
         self.dst_dir = ""
         self.tar_file = ""
         self.cksum = ""
+        self.package_ok = False
         self.upload_ok = False
         self.upload_attempted = False
         self.upload_skipped = False
         self.target_url = ""
 
 
-class UploadCancelled(Exception):
+class RLskitCancelled(Exception):
+    """Raised cooperatively when the user cancels packaging or uploading."""
+
+
+class UploadCancelled(RLskitCancelled):
     """Raised cooperatively when the user cancels an active upload."""
+
+
+def _terminate_process(proc):
+    try:
+        proc.terminate()
+        proc.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+    except OSError:
+        pass
 
 
 def run_rlskit_ftp_upload(tar_file, target_url, ftp_user, ftp_pass, overwrite,
@@ -581,15 +291,28 @@ def run_rlskit_ftp_upload(tar_file, target_url, ftp_user, ftp_pass, overwrite,
     if parsed.scheme.lower() != "ftp":
         raise ValueError("覆盖上传目前只支持 FTP URL")
 
+    if should_cancel():
+        raise UploadCancelled("上传已取消")
+
     on_progress(0, file_size)
     ftp = ftplib.FTP()
     ftp.connect(parsed.hostname or "", parsed.port or 21, timeout=30)
     ftp.login(ftp_user, ftp_pass)
     try:
+        if should_cancel():
+            raise UploadCancelled("上传已取消")
         remote_path = unquote(parsed.path or "/")
         remote_dir, remote_name = remote_path.rsplit("/", 1)
         ftp.cwd(remote_dir or "/")
-        exists = remote_name in ftp.nlst()
+        try:
+            entries = ftp.nlst()
+        except ftplib.error_perm as e:
+            # Some FTP servers (e.g. vsftpd/proftpd) return 550 for an empty dir.
+            if str(e).startswith("550"):
+                entries = []
+            else:
+                raise
+        exists = any(os.path.basename(entry) == remote_name for entry in entries)
         if exists and not overwrite:
             result.upload_skipped = True
             on_line(
@@ -597,6 +320,8 @@ def run_rlskit_ftp_upload(tar_file, target_url, ftp_user, ftp_pass, overwrite,
                 f"   {target_url}\n本地文件: {tar_file}\n\n"
             )
             return result
+        if should_cancel():
+            raise UploadCancelled("上传已取消")
 
         result.upload_attempted = True
         action = "覆盖上传" if exists else "FTP 上传"
@@ -668,34 +393,72 @@ def run_rlskit_package(src_dir, suffix, ftp_url, ftp_user, ftp_pass, on_line,
     curl-upload it over FTP/HTTP if ftp_url+ftp_user are set and the remote
     file doesn't already exist. Returns an RLskitResult."""
     result = RLskitResult()
+    src_dir = os.path.normpath(os.path.abspath(src_dir))
+    if not suffix:
+        raise ValueError("版本号后缀不能为空")
     parent = os.path.dirname(src_dir)
     src_name = os.path.basename(src_dir)
     dst_dir = os.path.join(parent, src_name + suffix)
+    if os.path.abspath(dst_dir) == src_dir:
+        raise ValueError("目标目录不能与源目录相同")
     tar_file = dst_dir + ".tar.gz"
     result.dst_dir = dst_dir
     result.tar_file = tar_file
+
+    if should_cancel():
+        raise RLskitCancelled("打包已取消")
 
     on_line(f"> 复制目录: {src_dir}\n   -> {dst_dir}\n")
     if os.path.exists(dst_dir):
         on_line("  [清理] 已存在的目标目录\n")
         shutil.rmtree(dst_dir)
-    shutil.copytree(src_dir, dst_dir)
+
+    def _copy_file(src, dst, *, follow_symlinks=True):
+        if should_cancel():
+            raise RLskitCancelled("打包已取消")
+        return shutil.copy2(src, dst, follow_symlinks=follow_symlinks)
+
+    try:
+        shutil.copytree(src_dir, dst_dir, copy_function=_copy_file)
+    except RLskitCancelled:
+        shutil.rmtree(dst_dir, ignore_errors=True)
+        on_line("\n--- 打包已取消，已清理未完成的目标目录 ---\n")
+        raise
     on_line("  复制完成\n\n")
+
+    if should_cancel():
+        raise RLskitCancelled("打包已取消")
 
     on_line(f"> 压缩: {os.path.basename(dst_dir)} -> {os.path.basename(tar_file)}\n")
     proc = subprocess.Popen(
         ["tar", "-czf", tar_file, "-C", parent, os.path.basename(dst_dir)],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
-    if proc.stdout is not None:
-        for line in proc.stdout:
-            on_line(line)
-    proc.wait()
+    while True:
+        try:
+            out, _ = proc.communicate(timeout=0.1)
+            if out:
+                on_line(out)
+            break
+        except subprocess.TimeoutExpired:
+            if should_cancel():
+                _terminate_process(proc)
+                if os.path.exists(tar_file):
+                    try:
+                        os.remove(tar_file)
+                    except OSError:
+                        pass
+                on_line("\n--- 打包已取消，已清理未完成的压缩包 ---\n")
+                raise RLskitCancelled("打包已取消")
     if proc.returncode != 0:
         on_line(f"\n[错误] tar 退出码: {proc.returncode}\n")
         return result
+    result.package_ok = True
     file_size = os.path.getsize(tar_file)
     on_line(f"  压缩完成: {file_size:,} bytes\n\n")
+
+    if should_cancel():
+        raise RLskitCancelled("打包已取消")
 
     on_line(f"> 计算 cksum: {os.path.basename(tar_file)}\n")
     proc = subprocess.Popen(
@@ -735,7 +498,15 @@ def run_rlskit_package(src_dir, suffix, ftp_url, ftp_user, ftp_pass, on_line,
                     ["curl", "-sS", "-T", tar_file, "-u", f"{ftp_user}:{ftp_pass}", target_url],
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 )
-                _, stderr = proc.communicate()
+                while True:
+                    try:
+                        _, stderr = proc.communicate(timeout=0.1)
+                        break
+                    except subprocess.TimeoutExpired:
+                        if should_cancel():
+                            _terminate_process(proc)
+                            on_line("\n--- 上传已取消 ---\n")
+                            raise UploadCancelled("上传已取消")
                 if stderr:
                     on_line(stderr.decode(errors="replace"))
                 on_line(f"\n--- curl 退出码: {proc.returncode} ---\n")
@@ -786,20 +557,39 @@ def connect_ftp(host, user, passwd, timeout=10):
 
 
 def list_ftp_dir(ftp, path):
-    """cwd into path and return (pwd, sorted subdirectory names)."""
+    """cwd into path and return (pwd, sorted entries).
+    Each entry is a dict(name, is_dir, size, mtime), directories first."""
     ftp.cwd(path)
     pwd = ftp.pwd()
     entries = []
 
     def _parse_line(line):
         parts = line.split(None, 8)
-        if line.startswith("d") and len(parts) >= 9:
-            name = parts[8]
-            if name not in (".", ".."):
-                entries.append(name)
+        if len(parts) < 9:
+            return
+        perms = parts[0]
+        if not perms or perms[0] not in ("d", "-", "l"):
+            return
+        name = parts[8]
+        if perms.startswith("l") and " -> " in name:
+            name = name.split(" -> ", 1)[0]
+        if name in (".", ".."):
+            return
+        is_dir = perms.startswith("d")
+        try:
+            size = int(parts[4])
+        except ValueError:
+            size = 0
+        mtime = " ".join(parts[5:8])
+        entries.append({
+            "name": name,
+            "is_dir": is_dir,
+            "size": size,
+            "mtime": mtime,
+        })
 
     ftp.retrlines("LIST", _parse_line)
-    entries.sort()
+    entries.sort(key=lambda e: (not e["is_dir"], e["name"].lower()))
     return pwd, entries
 
 

@@ -1,7 +1,7 @@
 """QThread workers wrapping fizz.core's blocking calls.
 
 Qt only allows the GUI thread to touch widgets, so every long-running core
-call (merge/obfuscate/vcs/rlskit/ftp) runs here and reports back through
+call (vcs/rlskit/ftp) runs here and reports back through
 signals -- Qt auto-queues a signal emitted from a worker thread onto the
 receiving (GUI-thread) slot, so connected slots can update widgets directly
 without their own locking.
@@ -10,44 +10,6 @@ without their own locking.
 from PyQt5 import QtCore
 
 from fizz import core
-
-
-class MergeWorker(QtCore.QThread):
-    progress = QtCore.pyqtSignal(int, int)
-    finished_ok = QtCore.pyqtSignal(object)
-    failed = QtCore.pyqtSignal(str)
-
-    def __init__(
-        self,
-        all_files,
-        out_path,
-        msg_dir,
-        script_dir,
-        protect,
-        top_name,
-        strip_comments,
-        parent=None,
-    ):
-        super().__init__(parent)
-        self._args = (
-            all_files,
-            out_path,
-            msg_dir,
-            script_dir,
-            protect,
-            top_name,
-            strip_comments,
-        )
-
-    def run(self):
-        try:
-            result = core.merge_files(
-                *self._args, on_progress=lambda i, t: self.progress.emit(i, t)
-            )
-        except Exception as e:  # noqa: BLE001 - report failures at the Qt boundary
-            self.failed.emit(str(e))
-            return
-        self.finished_ok.emit(result)
 
 
 class LineStreamWorker(QtCore.QThread):
@@ -100,7 +62,7 @@ class RLskitWorker(QtCore.QThread):
                 ),
                 should_cancel=self.isInterruptionRequested,
             )
-        except core.UploadCancelled:
+        except core.RLskitCancelled:
             self.cancelled.emit()
             return
         except Exception as e:  # noqa: BLE001 - report failures at the Qt boundary
@@ -132,7 +94,7 @@ class RLskitUploadWorker(QtCore.QThread):
                 ),
                 should_cancel=self.isInterruptionRequested,
             )
-        except core.UploadCancelled:
+        except core.RLskitCancelled:
             self.cancelled.emit()
             return
         except Exception as e:  # noqa: BLE001 - report failures at the Qt boundary

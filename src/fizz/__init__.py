@@ -1,7 +1,6 @@
 """
-fizz - SV文件合并工具
-支持从 generalMessage.txt 提取文件路径，按顺序合并为一个文件，
-同时提供 VCS Protect、Obfuscator、RLskit 打包上传等功能。
+fizz - SystemVerilog 工具箱
+提供 VCS Protect 加密、RLskit 快捷交付打包上传与后仿分析等功能。
 
 The Qt frontend (`fizz.frontend.qt.main:main`) is the packaged `fizz`
 console script; importing it here would pull in PyQt5 just to import this

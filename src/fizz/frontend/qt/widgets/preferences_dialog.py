@@ -18,38 +18,22 @@ class PreferencesDialog(QtWidgets.QDialog):
         root_layout.setContentsMargins(24, 20, 24, 20)
         root_layout.setSpacing(12)
 
-        self.exclude_dirs = QtWidgets.QLineEdit(values.get("exclude_dirs", ""))
-        self.exclude_files = QtWidgets.QLineEdit(values.get("exclude_files", ""))
         self.vcs_key_file = QtWidgets.QLineEdit(values.get("vcs_key_file", ""))
         self.vcs_options = QtWidgets.QLineEdit(values.get("vcs_options", ""))
-        self.obfuscator_path = QtWidgets.QLineEdit(values.get("obfuscator_path", ""))
         self.ftp_url = QtWidgets.QLineEdit(values.get("ftp_url", ""))
         self.ftp_username = QtWidgets.QLineEdit(values.get("ftp_username", ""))
         self.ftp_password = QtWidgets.QLineEdit(values.get("ftp_password", ""))
         self.ftp_password.setEchoMode(QtWidgets.QLineEdit.Password)
 
-        # Section 1: Filter settings
-        sec_filter = self._create_group("合并与过滤默认值")
-        self._add_row(sec_filter, "排除目录", self.exclude_dirs)
-        self._add_row(sec_filter, "排除文件", self.exclude_files)
-        root_layout.addWidget(sec_filter)
-
-        # Section 2: Tool paths & options
-        sec_tools = self._create_group("加密与加扰工具设置")
+        # Section 1: Tool paths & options
+        sec_tools = self._create_group("加密工具设置")
         self._add_row(
             sec_tools, "密钥文件", self.vcs_key_file, "浏览...", self._browse_vcs_key
         )
         self._add_row(sec_tools, "保护选项", self.vcs_options)
-        self._add_row(
-            sec_tools,
-            "加扰器路径",
-            self.obfuscator_path,
-            "浏览...",
-            self._browse_obf_tool,
-        )
         root_layout.addWidget(sec_tools)
 
-        # Section 3: Delivery & FTP
+        # Section 2: Delivery & FTP
         sec_ftp = self._create_group("快捷交付与 FTP 默认配置")
         self._add_row(sec_ftp, "FTP 地址", self.ftp_url)
         self._add_row(sec_ftp, "用户名", self.ftp_username)
@@ -128,16 +112,6 @@ class PreferencesDialog(QtWidgets.QDialog):
         if path:
             self.vcs_key_file.setText(path)
 
-    def _browse_obf_tool(self):
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self,
-            "选择 verible-verilog-obfuscate 可执行文件",
-            self._dialog_initial_dir(self.obfuscator_path.text()),
-            "Executable (*);;All (*.*)",
-        )
-        if path:
-            self.obfuscator_path.setText(path)
-
     def _on_save(self):
         self.action = "save"
         self.accept()
@@ -148,13 +122,8 @@ class PreferencesDialog(QtWidgets.QDialog):
 
     def values(self):
         return {
-            "exclude_dirs": self.exclude_dirs.text().strip(),
-            "exclude_files": self.exclude_files.text().strip(),
             "vcs_key_file": self.vcs_key_file.text().strip(),
             "vcs_options": self.vcs_options.text().strip(),
-            "obfuscator_path": (
-                self.obfuscator_path.text().strip() or "verible-verilog-obfuscate"
-            ),
             "ftp_url": self.ftp_url.text().strip(),
             "ftp_username": self.ftp_username.text().strip(),
             "ftp_password": self.ftp_password.text(),

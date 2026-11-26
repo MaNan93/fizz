@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """
-fizz -- Qt desktop front end for the SV merge / VCS Protect / Obfuscator /
-RLskit / post-sim toolkit.
+fizz -- Qt desktop front end for the VCS Protect / RLskit / post-sim toolkit.
 
 Run: fizz
 """
@@ -16,7 +15,7 @@ def main(argv=None):
 
     parser = argparse.ArgumentParser(
         prog='fizz',
-        description='Qt desktop tools for SV merging, obfuscation, VCS Protect, RLskit and post-sim analysis.',
+        description='Qt desktop tools for VCS Protect, RLskit and post-sim analysis.',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         allow_abbrev=False,
         epilog=(

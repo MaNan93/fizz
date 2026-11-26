@@ -7,9 +7,7 @@ from fizz.frontend.qt.models.workflows import WORKFLOWS
 from fizz.frontend.qt.services.settings import SettingsService
 from fizz.frontend.qt.styles import APP_QSS
 from fizz.frontend.qt.styles.tokens import NAV_EXPANDED_WIDTH
-from fizz.frontend.qt.views.merge_page import MergePage
 from fizz.frontend.qt.views.nav_panel import NavPanel
-from fizz.frontend.qt.views.obfuscator_page import ObfuscatorPage
 from fizz.frontend.qt.views.postsim_page import PostsimPage
 from fizz.frontend.qt.views.rlskit_page import RLskitPage
 from fizz.frontend.qt.views.vcs_page import VcsPage
@@ -55,13 +53,13 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.setCentralWidget(central)
         self.pages = {}
-        page_types = (MergePage, VcsPage, ObfuscatorPage, RLskitPage, PostsimPage)
+        page_types = (VcsPage, RLskitPage, PostsimPage)
         for workflow, page_type in zip(WORKFLOWS, page_types):
             page = page_type(workflow, self.controller)
             self.pages[workflow.key] = page
             setattr(self.controller.pages, workflow.key, page)
             self.view_stack.addWidget(page)
-        self.current_workflow = "merge"
+        self.current_workflow = "vcs"
         self.nav_panel.workflowSelected.connect(self.select_workflow)
         self.nav_panel.settingsRequested.connect(
             self.controller._open_preferences_dialog

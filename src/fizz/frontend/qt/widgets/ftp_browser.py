@@ -25,9 +25,13 @@ class FtpBrowserDialog(QtWidgets.QDialog):
         self.up_btn = QtWidgets.QPushButton("↑ 上级")
         self.up_btn.setEnabled(False)
         self.up_btn.clicked.connect(self._go_up)
+        self.refresh_btn = QtWidgets.QPushButton("刷新")
+        self.refresh_btn.setEnabled(False)
+        self.refresh_btn.clicked.connect(self._refresh)
         self.path_edit = QtWidgets.QLineEdit(self.current_path)
         self.path_edit.setReadOnly(True)
         nav_row.addWidget(self.up_btn)
+        nav_row.addWidget(self.refresh_btn)
         nav_row.addWidget(self.path_edit, 1)
 
         self.listbox = QtWidgets.QListWidget()
@@ -72,20 +76,61 @@ class FtpBrowserDialog(QtWidgets.QDialog):
         self._worker.failed.connect(lambda msg: self.status_label.setText(f"错误: {msg}"))
         self._worker.start()
 
+    @staticmethod
+    def _format_size(size):
+        if size < 1024:
+            return f"{size} B"
+        if size < 1048576:
+            return f"{size / 1024:.1f} KB"
+        if size < 1073741824:
+            return f"{size / 1048576:.1f} MB"
+        return f"{size / 1073741824:.2f} GB"
+
+    def _refresh(self):
+        if self.ftp is not None:
+            self._list(self.current_path)
+
     def _show_listing(self, pwd, entries):
         self.current_path = pwd
         self.path_edit.setText(pwd)
         self.listbox.clear()
-        for name in entries:
-            item = QtWidgets.QListWidgetItem(load_lucide_icon("folder"), name)
-            item.setData(QtCore.Qt.UserRole, name)
+        dir_count = 0
+        file_count = 0
+        for entry in entries:
+            if isinstance(entry, str):
+                entry = {"name": entry, "is_dir": True, "size": 0, "mtime": ""}
+            name = entry["name"]
+            is_dir = entry.get("is_dir", False)
+            if is_dir:
+                dir_count += 1
+                item = QtWidgets.QListWidgetItem(load_lucide_icon("folder"), name)
+            else:
+                file_count += 1
+                size_str = self._format_size(entry.get("size", 0))
+                mtime = entry.get("mtime", "")
+                meta = f"{size_str}  {mtime}".strip()
+                icon = "archive" if name.endswith((".tar.gz", ".tgz", ".zip")) else "file-text"
+                item = QtWidgets.QListWidgetItem(
+                    load_lucide_icon(icon), f"{name}    ({meta})"
+                )
+            item.setData(QtCore.Qt.UserRole, entry)
             self.listbox.addItem(item)
         self.up_btn.setEnabled(pwd != "/")
+        self.refresh_btn.setEnabled(True)
         self.ok_btn.setEnabled(True)
-        self.status_label.setText(f"{pwd}  ({len(entries)} 个子目录)")
+        self.status_label.setText(f"{pwd}  ({dir_count} 个目录, {file_count} 个文件)")
 
     def _go_into(self, item):
-        name = item.data(QtCore.Qt.UserRole) or item.text()
+        entry = item.data(QtCore.Qt.UserRole)
+        if isinstance(entry, dict):
+            if not entry.get("is_dir", False):
+                self.status_label.setText(
+                    f"文件: {entry['name']}  ({self._format_size(entry.get('size', 0))}, {entry.get('mtime', '')})"
+                )
+                return
+            name = entry["name"]
+        else:
+            name = entry or item.text()
         new_path = self.current_path.rstrip("/") + "/" + name
         self._list(new_path)
 
@@ -100,18 +145,20 @@ class FtpBrowserDialog(QtWidgets.QDialog):
         self.selected_url = f"ftp://{self.host}{path}"
         self.accept()
 
-    def closeEvent(self, event):
+    def _cleanup_connection(self):
+        if self._worker is not None and self._worker.isRunning():
+            self._worker.wait(2000)
         if self.ftp is not None:
             try:
                 self.ftp.quit()
             except Exception:
                 pass
+            self.ftp = None
+
+    def closeEvent(self, event):
+        self._cleanup_connection()
         super().closeEvent(event)
 
     def reject(self):
-        if self.ftp is not None:
-            try:
-                self.ftp.quit()
-            except Exception:
-                pass
+        self._cleanup_connection()
         super().reject()

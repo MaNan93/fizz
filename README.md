@@ -1,19 +1,10 @@
-# fizz - SV 文件合并工具
+# fizz - SystemVerilog 工具箱
 
-SV file merger with VCS Protect, Obfuscator and RLskit support. Qt (PyQt5)
-desktop front end, using the current [plm](../plm) visual style: a light gray
-collapsible sidebar, white workspace, blue primary actions and Lucide icons.
-Fizz runs independently and does not require PLM to be installed.
+Qt (PyQt5) desktop front end with VCS Protect, RLskit and post-sim analysis support, using the current [plm](../plm) visual style: a light gray collapsible sidebar, white workspace, blue primary actions and Lucide icons. Fizz runs independently and does not require PLM to be installed.
 
 ## Features
 
-- **文件合并**：从 `generalMessage.txt` 提取 included/source file，按顺序合并为单个文件
-  - 支持目录/文件名通配过滤
-  - 自动注释掉 `` `include `` 行
-  - 可选 verible strip-comments
-  - 支持 protect pragma 插桩
 - **文件加密**：调用 `vcs -ipprotect` 对源文件做加密保护
-- **文件加扰**：调用 `verible-verilog-obfuscate` 做混淆加扰，支持 load_map/save_map
 - **快捷交付**：目录复制、打包 tar.gz、计算 cksum、可选 FTP 上传，支持 FTP 目录浏览与 Release Note 编辑
 - **后仿分析**：递归搜索日志文件，提取 Timing violation 并支持 waive
 
@@ -47,13 +38,13 @@ uv run fizz --help
 Run these commands from the repository root. `.python-version` selects
 Python 3.12 and uv installs PyQt5 automatically from the locked dependencies.
 
-The five workflows are available in the sidebar. Forms scroll at smaller window
+The three workflows are available in the sidebar. Forms scroll at smaller window
 sizes; output panels can be resized by dragging their separator. Window size,
 selected workflow and sidebar state are restored on the next launch.
 
 | Shortcut | Action |
 | --- | --- |
-| `Ctrl+1` to `Ctrl+5` | Switch workflows |
+| `Ctrl+1` to `Ctrl+3` | Switch workflows |
 | `Ctrl+B` | Collapse or expand the sidebar |
 | `Ctrl+P` | Open settings |
 | `Ctrl+S` in the Release Note editor | Save the release note |
@@ -67,8 +58,7 @@ from fizz.frontend.qt.main import main
 main()
 ```
 
-Or drive `fizz.core` directly (parsing/merging/obfuscate/vcs/rlskit/postsim
-logic, with no GUI dependency) from your own script or a future CLI.
+Or drive `fizz.core` directly (vcs/rlskit/postsim logic, with no GUI dependency) from your own script or a future CLI.
 
 ## Configuration
 
@@ -88,7 +78,7 @@ src/fizz/frontend/qt/
 ├── models/                 # Workflow metadata
 ├── services/               # Background tasks and layout persistence
 ├── styles/                 # Shared design tokens and app.qss
-├── views/                  # Five workflow pages, navigation and log panels
+├── views/                  # Workflow pages, navigation and log panels
 ├── widgets/                # Shared controls, icons and dialogs
 └── assets/icons/           # Vendored Lucide SVG icons
 ```
@@ -111,7 +101,7 @@ integration still requires the corresponding tools and server.
 
 - Python >= 3.12
 - PyQt5 >= 5.15 (installed automatically via `pip install fizz`)
-- 可选: `verible-verilog-preprocessor`, `verible-verilog-obfuscate`, `vcs`, `curl`, `tar`, `cksum`
+- 可选: `vcs`, `curl`, `tar`, `cksum`
 
 ## License
 

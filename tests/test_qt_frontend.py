@@ -1,5 +1,6 @@
 """Workflow regression tests using disposable files and hidden Qt windows."""
 
+import ftplib
 import os
 import sys
 import tempfile
@@ -37,7 +38,7 @@ class FrontendTests(unittest.TestCase):
         self.window = self.make_window()
         self.controller = self.window.controller
         self.controller.stop_timers()
-        self.merge = self.window.pages["merge"]
+        self.vcs = self.window.pages["vcs"]
         self.rlskit = self.window.pages["rlskit"]
 
     def make_window(self):
@@ -65,31 +66,15 @@ class FrontendTests(unittest.TestCase):
             QtTest.QTest.qWait(10)
         self.assertTrue(predicate(), "Qt workflow did not finish")
 
-    def prepare_sources(self):
-        (self.root / "defs.svh").write_text("`define DATA_WIDTH 8\n", encoding="utf-8")
-        (self.root / "top.sv").write_text(
-            '`include "defs.svh"\nmodule top();\nendmodule\n', encoding="utf-8"
-        )
-        (self.root / "top_tb.sv").write_text(
-            "module top_tb(); endmodule\n", encoding="utf-8"
-        )
-        msg = self.root / "generalMessage.txt"
-        msg.write_text(
-            'included file "defs.svh"\nsource file "top.sv"\nsource file "top_tb.sv"\nsource file "top.sv"\n',
-            encoding="utf-8",
-        )
-        self.merge.msg_path_edit.setText(str(msg))
-        self.controller._parse()
-
     def test_navigation_retains_page_values(self):
-        self.merge.file_filter_edit.setText("*_tb.sv")
+        self.vcs.vcs_opt_edit.setText("-ipopt=overwrite")
         for key, button in self.window.nav_panel.buttons.items():
             button.click()
             self.assertEqual(self.window.current_workflow, key)
             self.assertIs(
                 self.window.view_stack.currentWidget(), self.window.pages[key]
             )
-        self.assertEqual(self.merge.file_filter_edit.text(), "*_tb.sv")
+        self.assertEqual(self.vcs.vcs_opt_edit.text(), "-ipopt=overwrite")
 
     def test_shortcuts_select_each_workflow(self):
         for index, key in enumerate(self.window.pages, 1):
@@ -122,77 +107,13 @@ class FrontendTests(unittest.TestCase):
 
     def test_layout_persistence_restores_page_sidebar_and_size(self):
         self.window.resize(1120, 740)
-        self.window.select_workflow("vcs")
+        self.window.select_workflow("rlskit")
         self.window.nav_panel.set_collapsed(True, animate=False)
         self.window.close()
         restored = self.make_window()
-        self.assertEqual(restored.current_workflow, "vcs")
+        self.assertEqual(restored.current_workflow, "rlskit")
         self.assertTrue(restored.nav_panel.is_collapsed)
         self.assertEqual(restored.size(), QtCore.QSize(1120, 740))
-
-    def test_minimum_window_can_scroll_to_obfuscate_action(self):
-        self.window.resize(900, 640)
-        self.window.select_workflow("obf")
-        self.app.processEvents()
-        page = self.window.pages["obf"]
-        self.assertGreater(page.scroll.verticalScrollBar().maximum(), 0)
-        page.scroll.ensureWidgetVisible(page.obf_run_btn)
-        self.app.processEvents()
-        action_rect = QtCore.QRect(
-            page.obf_run_btn.mapTo(page.scroll.viewport(), QtCore.QPoint()),
-            page.obf_run_btn.size(),
-        )
-        self.assertTrue(page.scroll.viewport().rect().contains(action_rect))
-        self.assertGreaterEqual(page.log_panel.height(), 130)
-
-    def test_default_window_shows_obfuscate_action_without_scrolling(self):
-        self.window.select_workflow("obf")
-        self.app.processEvents()
-        page = self.window.pages["obf"]
-        action_rect = QtCore.QRect(
-            page.obf_run_btn.mapTo(page.scroll.viewport(), QtCore.QPoint()),
-            page.obf_run_btn.size(),
-        )
-        self.assertTrue(page.scroll.viewport().rect().contains(action_rect))
-
-    def test_merge_parse_filter_and_restore_order(self):
-        self.prepare_sources()
-        self.assertEqual(self.merge.file_listwidget.count(), 3)
-        self.merge.file_filter_edit.setText("*_tb.sv")
-        self.controller._apply_filter()
-        self.assertEqual(
-            self.controller.included_files + self.controller.source_files,
-            ["defs.svh", "top.sv"],
-        )
-        self.merge.file_filter_edit.clear()
-        self.controller._apply_filter()
-        self.assertEqual(self.controller.source_files, ["top.sv", "top_tb.sv"])
-
-    def test_merge_worker_writes_real_output_and_updates_ui(self):
-        self.prepare_sources()
-        self.merge.file_filter_edit.setText("*_tb.sv")
-        self.controller._apply_filter()
-        self.merge.merge_btn.click()
-        self.assertFalse(self.merge.merge_btn.isEnabled())
-        self.wait_until(lambda: self.merge.merge_btn.isEnabled())
-        self.controller._merge_worker.wait(1000)
-        text = (self.root / "one.sv").read_text(encoding="utf-8")
-        self.assertIn("`define DATA_WIDTH", text)
-        self.assertIn("module top()", text)
-        self.assertNotIn("module top_tb", text)
-        self.assertIn("合并完成", self.merge.merge_status_label.text())
-        self.assertEqual(self.merge.merge_progress.value(), 2)
-
-    def test_merge_failure_recovers_button(self):
-        self.prepare_sources()
-        with (
-            patch.object(core, "merge_files", side_effect=OSError("write denied")),
-            patch.object(QtWidgets.QMessageBox, "critical") as error,
-        ):
-            self.merge.merge_btn.click()
-            self.wait_until(lambda: self.merge.merge_btn.isEnabled())
-            self.assertIn("write denied", error.call_args.args[-1])
-            self.assertEqual(self.merge.merge_status_label.text(), "合并失败")
 
     def test_vcs_worker_arguments_logs_and_recovery(self):
         page = self.window.pages["vcs"]
@@ -213,34 +134,10 @@ class FrontendTests(unittest.TestCase):
         self.assertIn("VCS ready", page.vcs_log.toPlainText())
         self.assertIn("退出码: 0", page.vcs_log.toPlainText())
 
-    def test_obfuscator_defaults_and_real_worker_wiring(self):
-        page = self.window.pages["obf"]
-        source = self.root / "input.sv"
-        source.write_text("module input(); endmodule", encoding="utf-8")
-        page.obf_src_edit.setText(str(source))
-        self.assertEqual(page.obf_out_edit.text(), str(self.root / "input_obf.sv"))
-
-        def run(src, out, save_map, load_map, tool, on_line):
-            Path(out).write_text("module a(); endmodule", encoding="utf-8")
-            on_line("Obfuscate ready\n")
-            return 0
-
-        with patch.object(core, "run_obfuscate", side_effect=run):
-            page.obf_run_btn.click()
-            self.wait_until(lambda: page.obf_run_btn.isEnabled())
-        self.assertTrue((self.root / "input_obf.sv").is_file())
-        self.assertIn("Obfuscate ready", page.obf_log.toPlainText())
-
-    def test_preferences_apply_and_preserve_whitelist(self):
-        self.window.pages["obf"].obf_whitelist_edit.setText(
-            str(self.root / "tokens.map")
-        )
+    def test_preferences_apply_saves_vcs_and_ftp(self):
         values = {
-            "exclude_dirs": "testbench",
-            "exclude_files": "*_tb.sv",
             "vcs_key_file": "key.txt",
             "vcs_options": "-ipopt=overwrite",
-            "obfuscator_path": "verible-custom",
             "ftp_url": "ftp://example/releases/",
             "ftp_username": "user",
             "ftp_password": "secret",
@@ -254,9 +151,8 @@ class FrontendTests(unittest.TestCase):
         ):
             self.controller._open_preferences_dialog()
         saved = self.config.load()
-        self.assertEqual(saved["obfuscator_path"], "verible-custom")
+        self.assertEqual(saved["vcs_key_file"], "key.txt")
         self.assertEqual(saved["ftp_username"], "user")
-        self.assertEqual(saved["whitelist_file"], str(self.root / "tokens.map"))
 
     def test_preferences_password_mask_and_control_heights(self):
         dialog = PreferencesDialog({}, lambda value: str(self.root), self.window)
@@ -301,9 +197,22 @@ class FrontendTests(unittest.TestCase):
         self.assertTrue(self.rlskit.rlskit_run_btn.isEnabled())
         self.assertEqual(self.rlskit.rlskit_upload_status.text(), "上传已取消")
 
+    def test_rlskit_cancel_package_button_requests_interruption(self):
+        worker = Mock()
+        worker.isRunning.return_value = True
+        self.controller._rlskit_worker = worker
+        self.controller._rlskit_phase = "package"
+        self.rlskit.rlskit_cancel_pkg_btn.setEnabled(True)
+        self.rlskit.rlskit_cancel_pkg_btn.click()
+        worker.requestInterruption.assert_called_once()
+        self.assertFalse(self.rlskit.rlskit_cancel_pkg_btn.isEnabled())
+        self.controller._on_rlskit_cancelled()
+        self.assertEqual(self.rlskit.rlskit_upload_status.text(), "压缩已取消")
+
     def test_existing_remote_archive_prompts_and_reuses_archive(self):
         self.controller._rlskit_run_ctx = (str(self.root), "V1P0", "user", "password")
         result = core.RLskitResult()
+        result.package_ok = True
         result.upload_skipped = True
         result.tar_file = str(self.root / "built.tar.gz")
         result.target_url = "ftp://example/built.tar.gz"
@@ -330,6 +239,7 @@ class FrontendTests(unittest.TestCase):
 
     def test_rlskit_worker_completion_updates_checksum_and_history(self):
         result = core.RLskitResult()
+        result.package_ok = True
         result.tar_file = str(self.root / "package.tar.gz")
         result.target_url = "ftp://example/package.tar.gz"
         result.cksum = "12345 99 package.tar.gz"
@@ -347,6 +257,8 @@ class FrontendTests(unittest.TestCase):
         self.assertEqual(self.rlskit.rlskit_upload_status.text(), "上传完成")
         self.controller._copy_cksum()
         self.assertEqual(self.app.clipboard().text(), result.cksum)
+        self.controller._copy_archive_name()
+        self.assertEqual(self.app.clipboard().text(), "package.tar.gz")
         self.assertTrue(self.config.load_rlskit_for_dir(str(self.root)))
 
     def test_postsim_search_and_analysis_uses_full_item_path(self):
@@ -374,10 +286,87 @@ class FrontendTests(unittest.TestCase):
         page.log_panel.clear_btn.click()
         self.assertEqual(page.vcs_log.toPlainText(), "")
 
+    def test_rlskit_trailing_slash_normalizes_dst_dir(self):
+        src = self.root / "pkg_src"
+        src.mkdir()
+        (src / "hello.txt").write_text("hi\n", encoding="utf-8")
+        self.rlskit.rlskit_src_edit.setText(str(src) + os.sep)
+        self.rlskit.rlskit_suffix_edit.setText("V1P0")
+        self.controller._update_rlskit_preview()
+        expected = str(self.root / ("pkg_src" + core.full_suffix("V1P0")))
+        self.assertEqual(self.rlskit.rlskit_dst_edit.text(), expected)
+        logs = []
+        res = core.run_rlskit_package(
+            str(src) + os.sep, core.full_suffix("V1P0"), "", "", "", logs.append
+        )
+        self.assertTrue(res.package_ok)
+        self.assertEqual(res.dst_dir, expected)
+        self.assertTrue(Path(res.tar_file).is_file())
+        self.assertTrue(res.cksum)
+
+    def test_rlskit_ftp_upload_handles_empty_dir_550(self):
+        tar_file = self.root / "pkg.tar.gz"
+        tar_file.write_bytes(b"tarbytes")
+        fake_ftp = Mock()
+        fake_ftp.nlst.side_effect = ftplib.error_perm("550 No files found")
+        with patch("fizz.core.ftplib.FTP", return_value=fake_ftp):
+            res = core.run_rlskit_ftp_upload(
+                str(tar_file),
+                "ftp://example/rel/pkg.tar.gz",
+                "user",
+                "pass",
+                False,
+                lambda _: None,
+            )
+        self.assertTrue(res.upload_ok)
+        fake_ftp.storbinary.assert_called_once()
+        fake_ftp.rename.assert_called_once_with(".pkg.tar.gz.fizz-uploading", "pkg.tar.gz")
+
+    def test_rlskit_tar_failure_sets_package_failed_status(self):
+        self.controller._rlskit_run_ctx = (str(self.root), "V1P0", "", "")
+        result = core.RLskitResult()
+        result.package_ok = False
+        self.controller._on_rlskit_done(result)
+        self.assertEqual(self.rlskit.rlskit_upload_status.text(), "打包失败")
+
+    def test_rlskit_cancel_during_package_raises_and_cleans_dst(self):
+        src = self.root / "cancel_src"
+        src.mkdir()
+        (src / "a.txt").write_text("a\n", encoding="utf-8")
+        with self.assertRaises(core.RLskitCancelled):
+            core.run_rlskit_package(
+                str(src),
+                "_V1P0_R20261126",
+                "",
+                "",
+                "",
+                lambda _: None,
+                should_cancel=lambda: True,
+            )
+        self.assertFalse((self.root / "cancel_src_V1P0_R20261126").exists())
+
+    def test_list_ftp_dir_returns_dirs_and_files(self):
+        fake_ftp = Mock()
+        fake_ftp.pwd.return_value = "/releases"
+
+        def retrlines(_cmd, cb):
+            cb("-rw-r--r-- 1 u g 2048 Nov 26 10:00 pkg_V1P0.tar.gz")
+            cb("drwxr-xr-x 2 u g 4096 Nov 26 09:00 archive")
+
+        fake_ftp.retrlines.side_effect = retrlines
+        pwd, entries = core.list_ftp_dir(fake_ftp, "/releases")
+        self.assertEqual(pwd, "/releases")
+        self.assertEqual(len(entries), 2)
+        self.assertTrue(entries[0]["is_dir"])
+        self.assertEqual(entries[0]["name"], "archive")
+        self.assertFalse(entries[1]["is_dir"])
+        self.assertEqual(entries[1]["name"], "pkg_V1P0.tar.gz")
+        self.assertEqual(entries[1]["size"], 2048)
+
     def test_close_is_deferred_while_worker_is_running(self):
         worker = Mock()
         worker.isRunning.return_value = True
-        self.controller._merge_worker = worker
+        self.controller._vcs_worker = worker
         event = QtGui.QCloseEvent()
         self.window.closeEvent(event)
         self.assertFalse(event.isAccepted())

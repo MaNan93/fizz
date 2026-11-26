@@ -13,22 +13,10 @@ class Workflow:
 
 WORKFLOWS = (
     Workflow(
-        "merge",
-        "文件合并",
-        "file-code-corner",
-        "解析源文件列表，按顺序合并 SystemVerilog 文件。",
-    ),
-    Workflow(
         "vcs",
         "文件加密",
         "file-braces-corner",
         "使用 VCS 密钥和保护选项加密源文件。",
-    ),
-    Workflow(
-        "obf",
-        "文件加扰",
-        "git-compare",
-        "管理白名单和映射文件，生成混淆加扰后的源代码。",
     ),
     Workflow(
         "rlskit",

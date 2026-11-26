@@ -71,8 +71,16 @@ class RLskitPage(WorkflowPage):
 
         self.form.addWidget(AdaptiveColumns(source, ftp))
 
-        self.rlskit_copy_btn = button("cksum copy", controller._copy_cksum, "copy")
+        self.rlskit_copy_btn = button("复制 cksum", controller._copy_cksum, "copy")
         self.rlskit_copy_btn.setEnabled(False)
+        self.rlskit_copy_name_btn = button(
+            "复制文件名", controller._copy_archive_name, "copy"
+        )
+        self.rlskit_copy_name_btn.setEnabled(False)
+        self.rlskit_cancel_pkg_btn = button(
+            "取消压缩", controller._cancel_rlskit_package, "x"
+        )
+        self.rlskit_cancel_pkg_btn.setEnabled(False)
         self.rlskit_cancel_btn = button(
             "取消上传", controller._cancel_rlskit_upload, "x"
         )
@@ -83,10 +91,12 @@ class RLskitPage(WorkflowPage):
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(10)
         row.addWidget(self.rlskit_copy_btn)
+        row.addWidget(self.rlskit_copy_name_btn)
         row.addWidget(
             icon_button("file-text", "查看发布历史", controller._open_history_view)
         )
         row.addStretch(1)
+        row.addWidget(self.rlskit_cancel_pkg_btn)
         row.addWidget(self.rlskit_cancel_btn)
         row.addWidget(self.rlskit_run_btn)
         self.form.addLayout(row)

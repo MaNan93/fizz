@@ -19,8 +19,8 @@ class SettingsService:
         ):
             screen = QtCore.QCoreApplication.instance().primaryScreen()
             window.move(screen.availableGeometry().center() - window.rect().center())
-        page = self.settings.value("workflow", "merge")
-        window.select_workflow(page if page in window.pages else "merge")
+        page = self.settings.value("workflow", "vcs")
+        window.select_workflow(page if page in window.pages else "vcs")
         collapsed = self.settings.value("sidebar_collapsed", False, type=bool)
         window.nav_panel.set_collapsed(collapsed, animate=False)
         for key, view in window.pages.items():

@@ -1,7 +1,6 @@
 """Compatibility imports for the task services."""
 
 from fizz.frontend.qt.services.tasks import (
-    MergeWorker,
     LineStreamWorker,
     RLskitWorker,
     RLskitUploadWorker,
@@ -10,7 +9,6 @@ from fizz.frontend.qt.services.tasks import (
 )
 
 __all__ = [
-    "MergeWorker",
     "LineStreamWorker",
     "RLskitWorker",
     "RLskitUploadWorker",

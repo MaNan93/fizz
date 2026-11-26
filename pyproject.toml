@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "fizz"
 version = "0.0.1"
-description = "SV file merger with VCS Protect, Obfuscator and RLskit support"
+description = "SystemVerilog toolkit with VCS Protect, RLskit and post-sim analysis"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = ["PyQt5>=5.15"]
@@ -14,7 +14,7 @@ license-files = ["LICENSE"]
 authors = [
     {name = "Developer"}
 ]
-keywords = ["verilog", "systemverilog", "merge", "vcs", "obfuscate", "rlskit"]
+keywords = ["verilog", "systemverilog", "vcs", "rlskit", "postsim"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
